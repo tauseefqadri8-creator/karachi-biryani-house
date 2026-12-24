@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Admin - Karachi Biryani House</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#fff7e6;color:#222;margin:0 auto;padding:15px;max-width:800px}
+h1{text-align:center;color:#b71c1c}
+.card{background:white;border-radius:12px;padding:15px;margin:10px 0;box-shadow:0 2px 8px #ddd;border-left:6px solid #b71c1c}
+.card.Ready{border-left-color:#2e7d32}
+.card.Done{border-left-color:#bbb;color:#666}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.card h2{margin:0;font-size:22px}
+.card ul{margin:10px 0;padding-left:20px}
+.status{font-weight:bold}
+.time{color:#666;font-size:14px}
+button{background:#b71c1c;color:white;border:none;padding:10px 16px;border-radius:8px;font-size:16px;cursor:pointer}
+button:disabled{opacity:.6}
+.Ready button{background:#2e7d32}
+#summary{text-align:center;font-size:18px}
+#error{background:#b71c1c;color:white;padding:12px;border-radius:8px}
+</style>
+</head>
+<body>
+<h1>🍛 Admin - Orders</h1>
+<p id="error" role="alert" hidden></p>
+<p id="summary">Loading orders...</p>
+<div id="orders"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getFirestore, collection, doc, limit, onSnapshot, orderBy, query, updateDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+// Same public web config as lib/firebase.ts; keep the two in step.
+const firebaseConfig = {
+  apiKey: "AIzaSyCfD7PCZfnH-ZBgUIf4vkqzOSu6V7cS88M",
+  authDomain: "karachi-biryani-house.firebaseapp.com",
+  projectId: "karachi-biryani-house",
+  storageBucket: "karachi-biryani-house.firebasestorage.app",
+  messagingSenderId: "32846226516",
+  appId: "1:32846226516:web:9332d13d56194638ca79c1"
+};
+const db = getFirestore(initializeApp(firebaseConfig));
+
+const LIMIT = 100;
+const NEXT_STATUS = { New: "Ready", Ready: "Done" };
+const errorBox = document.getElementById("error");
+const summary = document.getElementById("summary");
+const list = document.getElementById("orders");
+
+function showError(message) {
+  errorBox.textContent = message;
+  errorBox.hidden = !message;
+}
+
+// Order contents come from customers' browsers, so they are only ever added as text, never as HTML.
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function orderCard(id, order) {
+  const card = element("div", undefined, "card");
+  if (order.status in NEXT_STATUS || order.status === "Done") card.classList.add(order.status);
+
+  const top = element("div", undefined, "row");
+  top.append(element("h2", "Table " + order.table), element("span", order.status, "status"));
+
+  const counts = new Map();
+  for (const item of order.items) counts.set(item, (counts.get(item) || 0) + 1);
+  const items = element("ul");
+  for (const [name, count] of counts) items.append(element("li", count + " x " + name));
+
+  const bottom = element("div", undefined, "row");
+  bottom.append(element("b", "Total: " + order.total + " Rs"));
+  const next = NEXT_STATUS[order.status];
+  if (next) {
+    const button = element("button", "Mark " + next);
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await updateDoc(doc(db, "orders", id), { status: next });
+        showError("");
+      } catch (cause) {
+        console.error("Order was not updated", cause);
+        button.disabled = false;
+        showError("The order was not updated. Please try again.");
+      }
+    };
+    bottom.append(button);
+  }
+
+  card.append(top, element("div", order.time, "time"), items, bottom);
+  return card;
+}
+
+onSnapshot(query(collection(db, "orders"), orderBy("createdAt", "desc"), limit(LIMIT)), (snapshot) => {
+  const orders = snapshot.docs.map((d) => [d.id, d.data()]);
+  const count = (status) => orders.filter(([, order]) => order.status === status).length;
+  summary.textContent = orders.length
+    ? `${count("New")} new, ${count("Ready")} ready, ${count("Done")} done (latest ${LIMIT} orders)`
+    : "No orders yet";
+  list.replaceChildren(...orders.map(([id, order]) => orderCard(id, order)));
+  showError("");
+}, (cause) => {
+  console.error("Orders could not be loaded", cause);
+  summary.textContent = "";
+  showError(cause.code === "permission-denied"
+    ? "Firebase is blocking access to orders. Publish the security rules from firestore.rules in the Firebase console, then refresh this page."
+    : "Orders could not be loaded. Check your internet connection and refresh this page.");
+});
+</script>
+</body>
+</html>

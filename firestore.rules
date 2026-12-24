@@ -1,0 +1,29 @@
+rules_version = '2';
+
+// Publish these in the Firebase console: Firestore Database > Rules.
+// There is no staff login, so anyone who has the site's public Firebase config
+// can read orders and change their status. Nobody can delete an order or edit
+// its table, items or total.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /orders/{orderId} {
+      allow read: if true;
+
+      allow create: if request.resource.data.keys().hasOnly(['table', 'items', 'total', 'status', 'time', 'createdAt'])
+        && request.resource.data.table is int
+        && request.resource.data.table > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 200
+        && request.resource.data.total is int
+        && request.resource.data.total > 0
+        && request.resource.data.status == 'New'
+        && request.resource.data.time is string
+        && request.resource.data.time.size() < 100
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['New', 'Ready', 'Done'];
+    }
+  }
+}
